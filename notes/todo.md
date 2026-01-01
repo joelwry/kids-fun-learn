@@ -1,0 +1,3 @@
+- first issue in the learn starting from Numbers.. The learning should be organized in phase.. step by step .. here we are just seeing all the whole lecture coupled up together in one piece which does not make a pleasing ui and ux experience ...
+The screen is not even scrollable downward
+There is no back button to go back to the previous navigation that brought them there 

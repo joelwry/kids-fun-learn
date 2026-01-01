@@ -1,0 +1,2 @@
+
+1- lessons .. we have number lesson.. teach them how to count 1 - 100 ,then upgrade the lesson to like 1000.. They should be able to identify numbers, write the spelling, pronounce as well ..... The lesson would allow pronouncing at some point , writing the number, identifying number that comes before or after a certain number
