@@ -3,6 +3,74 @@
 Running log of non-obvious product/architecture decisions, per CLAUDE.md rule
 #8 ("do not silently change product decisions"). Newest entries at the top.
 
+## 2026-08-14 — Test suite, progress persistence for all 5 subjects, real bug caught in browser
+
+**Automated test suite** (CLAUDE.md section 22). Added `jest-expo` (matching
+Expo SDK 54) with an AsyncStorage jest mock and a `react-native-tts` mock in
+`jest.setup.js`. `npm test` runs it. 23 tests across three files:
+- `storageService.test.js` — namespacing, fallback on missing/corrupt JSON,
+  round-tripping, key isolation.
+- `progressService.test.js` — star awarding (and non-duplication), subject
+  percent calculation, badge thresholds, game best-score tracking, and the
+  daily-streak state machine (same-day no-op, 1-day-gap extends, bigger-gap
+  resets, longest-streak retained), reset behavior.
+- `audioService.test.js` — including a regression test for the bug below.
+
+Chose unit tests over component/snapshot tests for this pass: the value here
+is verifying the *rules* (streak math, star totals, percent calculations) are
+correct, which is exactly what CLAUDE.md section 22 prioritizes ("storage
+services... progress calculations... reward calculations"). Screen-level
+testing was done as a real browser run instead (see below) rather than
+jsdom snapshots, since that catches integration bugs unit tests can't.
+
+**Real bug found and fixed via a browser smoke test.** This environment has
+no Android/iOS emulator, but the project already depends on
+`react-native-web`, so `expo start --web` plus a scratch Playwright script
+against the pre-installed headless Chromium could actually click through the
+live app: Home → Learn → Alphabet lesson → back → Games → Number Puzzle →
+back → Shape Sorter → back → Home → Rewards → Parent gate. This caught a real
+crash that zero static analysis or the unit tests above would have found:
+`audioService.speak()` called `Tts.getInitStatus()` without checking that
+`Tts` itself was defined first. `react-native-tts` has no web implementation,
+so on web the import resolves to `undefined`, and `undefined.getInitStatus`
+throws *synchronously* - outside the `.catch()` that was meant to swallow
+TTS failures. The same failure mode is possible on a real device too (native
+module not linked in a given build), so this wasn't a web-only fix: guarded
+`checkReady()` to treat a missing `Tts` object the same as a rejected
+`getInitStatus()` call, and added a regression test that mocks
+`react-native-tts` as `undefined` to lock the fix in. After the fix, a full
+walkthrough of the app in the browser produced zero console errors and zero
+uncaught page errors, with screenshots confirming every screen touched in
+the previous pass (Home, Learn, Alphabet lesson, Games, Number Puzzle, Shape
+Sorter, Rewards empty-state, Parent gate) renders and behaves as intended.
+
+**Progress persistence extended to all 5 subjects.** The previous pass only
+wired Alphabet into `progressService` and flagged Numbers/Colors/Shapes/
+Animals as deferred. All four now call `progressService.recordSubjectItemComplete`
+at the same point their existing "final step passed" state already fires
+(no lesson-flow changes), and all four now use `audioService` instead of a
+local `console.log` "TTS" stub - the same minimal, low-risk pattern used for
+the 3 games in the previous pass. Shapes' final step tracks `{sides, corners}`
+separately rather than a single boolean, so its completion check requires
+both to be true rather than reusing the Alphabet/Colors/Animals boolean check.
+
+**Removed two more dead files while wiring Numbers:** `src/screens/utils.js`
+and `src/screens/utils/number_generator.js` (a debug script that just
+`console.log`s a spelling array at module load). Neither was ever imported
+by anything - `NumbersLessonScreen` has its own third, independent copy of
+the same spelling array inline. Left that inline copy alone rather than
+extracting/rewriting it: it works for the currently-supported 0-100 range,
+and consolidating three near-duplicate spelling tables into one shared,
+tested utility is lesson-logic work worth doing deliberately, not as a
+side effect of a cleanup pass.
+
+**Still deferred:** no per-lesson-step persistence within a session beyond
+the final "subject item complete" event (steps still reset if a lesson
+unmounts mid-flow); no component/UI-level automated tests, only the manual
+browser walkthrough above; the three duplicate number-spelling tables
+(NumbersLessonScreen's inline copy is the only one left, but it's still
+undocumented duplication against the alphabet's cleaner shared-util pattern).
+
 ## 2026-08-14 — Clean baseline pass (Step 2 of the takeover plan)
 
 Scope: fix the blockers identified in the handoff audit before touching any

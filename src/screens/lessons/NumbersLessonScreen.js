@@ -22,6 +22,8 @@ import Animated, {
   withTiming,
   withSpring,
 } from 'react-native-reanimated';
+import audioService from '../../services/audio/audioService';
+import progressService from '../../services/progress/progressService';
 
 const { width } = Dimensions.get('window');
 
@@ -85,12 +87,7 @@ const getNumberData = (num) => {
 
 // Addresses Requirement #1 & #2 (Simulated Speech)
 const speak = (text) => {
-  // In a real React Native app, you would use:
-  // import * as Speech from 'expo-speech';
-  // Speech.speak(text, { language: 'en-US' });
-  console.log(`TTS Engine: Speaking "${text}"`);
-
-  // For visual feedback, we simulate a slight vibration
+  audioService.speak(text);
   if (Platform.OS === 'ios' || Platform.OS === 'android') {
     Vibration.vibrate(50);
   }
@@ -459,6 +456,13 @@ export default function NumbersLessonScreen({ navigation = { goBack: () => conso
         setLessonProgress(prev => ({ ...prev, [step]: undefined }));
     }
   }, [step, current]);
+
+  // Persist progress once every step for this number has been passed.
+  useEffect(() => {
+    if (lessonProgress[steps.length - 1] === true) {
+      progressService.recordSubjectItemComplete('numbers', String(current));
+    }
+  }, [lessonProgress, current]);
 
   const renderCurrentLesson = () => {
     // Components that involve assessment receive the onComplete callback

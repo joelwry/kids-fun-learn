@@ -16,6 +16,8 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
+import audioService from '../../services/audio/audioService';
+import progressService from '../../services/progress/progressService';
 
 const { width } = Dimensions.get('window');
 const ANIMAL_ICON_SIZE = width * 0.4;
@@ -91,7 +93,7 @@ const ALL_ANIMAL_NAMES = ANIMAL_DATA.map(d => d.name);
 // ------------------------------------------------------------------------------------------------
 
 const speak = (text) => {
-  console.log(`TTS Engine: Speaking "${text}"`);
+  audioService.speak(text);
   if (Platform.OS === 'ios' || Platform.OS === 'android') {
     Vibration.vibrate(50);
   }
@@ -416,6 +418,13 @@ export default function AnimalsLessonScreen({ navigation = { goBack: () => conso
         return newState;
     });
   }, [step, currentAnimal]);
+
+  // Persist progress once every step for this animal has been passed.
+  useEffect(() => {
+    if (lessonProgress[steps.length - 1] === true) {
+      progressService.recordSubjectItemComplete('animal', currentAnimal);
+    }
+  }, [lessonProgress, currentAnimal]);
 
   // Determine if the current step is completed
   const isStepCompleted = lessonProgress[step] === true;

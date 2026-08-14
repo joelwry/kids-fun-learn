@@ -11,7 +11,17 @@ let readyPromise = null;
 
 function checkReady() {
   if (!readyPromise) {
-    readyPromise = Tts.getInitStatus()
+    // Wrapped in Promise.resolve().then() so that Tts being entirely
+    // undefined (native module not linked on this platform/build, e.g.
+    // react-native-tts has no web implementation) rejects the promise
+    // instead of throwing synchronously and crashing the caller.
+    readyPromise = Promise.resolve()
+      .then(() => {
+        if (!Tts || typeof Tts.getInitStatus !== 'function') {
+          throw new Error('react-native-tts is not available in this environment.');
+        }
+        return Tts.getInitStatus();
+      })
       .then(() => true)
       .catch((error) => {
         console.warn('[audio] TTS engine unavailable; speech will be skipped.', error);

@@ -16,6 +16,8 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
+import audioService from '../../services/audio/audioService';
+import progressService from '../../services/progress/progressService';
 
 const { width } = Dimensions.get('window');
 
@@ -56,7 +58,7 @@ const ALL_COLOUR_NAMES = COLOR_DATA.map(d => d.name);
 // ------------------------------------------------------------------------------------------------
 
 const speak = (text) => {
-  console.log(`TTS Engine: Speaking "${text}"`);
+  audioService.speak(text);
   if (Platform.OS === 'ios' || Platform.OS === 'android') {
     Vibration.vibrate(50);
   }
@@ -325,6 +327,13 @@ export default function ColorsLessonScreen({ navigation = { goBack: () => consol
         setLessonProgress(prev => ({ ...prev, [step]: undefined }));
     }
   }, [step, currentColor]);
+
+  // Persist progress once every step for this color has been passed.
+  useEffect(() => {
+    if (lessonProgress[steps.length - 1] === true) {
+      progressService.recordSubjectItemComplete('colors', currentColor);
+    }
+  }, [lessonProgress, currentColor]);
 
 
   const renderCurrentLesson = () => {

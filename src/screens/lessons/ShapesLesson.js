@@ -16,6 +16,8 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
+import audioService from '../../services/audio/audioService';
+import progressService from '../../services/progress/progressService';
 
 const { width } = Dimensions.get('window');
 const SHAPE_SIZE = width * 0.4;
@@ -89,7 +91,7 @@ const ALL_SHAPE_NAMES = SHAPE_DATA.map(d => d.name);
 // ------------------------------------------------------------------------------------------------
 
 const speak = (text) => {
-  console.log(`TTS Engine: Speaking "${text}"`);
+  audioService.speak(text);
   if (Platform.OS === 'ios' || Platform.OS === 'android') {
     Vibration.vibrate(50);
   }
@@ -439,6 +441,16 @@ export default function ShapesLessonScreen({ navigation = { goBack: () => consol
         setLessonProgress(prev => ({ ...prev, [step]: undefined }));
     }
   }, [step, currentShape]);
+
+  // Persist progress once every step for this shape has been passed. The
+  // final step tracks sides/corners separately, so both must be correct.
+  useEffect(() => {
+    const finalStepProgress = lessonProgress[steps.length - 1];
+    const finalStepComplete = finalStepProgress?.sides === true && finalStepProgress?.corners === true;
+    if (finalStepComplete) {
+      progressService.recordSubjectItemComplete('shapes', currentShape);
+    }
+  }, [lessonProgress, currentShape]);
 
   // Determine if the current step is completed (handles the special case for step 3)
   const isStepCompleted = (currentStep === 'count_properties')
