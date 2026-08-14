@@ -5,15 +5,14 @@ import { colors, fontSizes, spacing } from '../theme';
 import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
 
 
+// Only subjects with a real, finished lesson are listed here. Do not add a
+// subject card until its lesson actually exists - see notes/DECISIONS.md.
 const subjects = [
   { key: 'alphabet', label: 'Alphabet', icon: <Ionicons name="enter" size={32} color={colors.primary}/>, route : 'AlphabetsLesson' },
   { key: 'numbers', label: 'Numbers', icon: <FontAwesome5 name="sort-numeric-up" size={32} color={colors.accent} />, route : 'NumbersLesson' },
   { key: 'colors', label: 'Colors', icon: <Ionicons name="color-palette" size={32} color={colors.info} />, route : 'ColorsLesson' },
   { key: 'shapes', label: 'Shapes', icon: <Ionicons name="shapes" size={32} color={colors.progress} /> , route : 'ShapesLesson' },
-  { key: 'music', label: 'Music', icon: <Ionicons name="musical-notes" size={32} color={colors.success} /> },
-  { key: 'science', label: 'Science', icon: <FontAwesome5 name="flask" size={32} color={colors.primary} /> },
   { key: 'animal', label: 'Animal', icon: <Ionicons name="bug" size={32} color={colors.accent} />, route : 'AnimalsLesson' },
-  // Add more subjects as needed
 ];
 
 function LearnScreen({ navigation }) {
@@ -29,7 +28,7 @@ function LearnScreen({ navigation }) {
           renderItem={({ item }) => (
             <TouchableOpacity
               style={styles.card}
-              onPress={() => navigation && navigation.navigate ? navigation.navigate(item.route ? item.route : 'SubjectDetail', { subject: item.key }) : null}
+              onPress={() => navigation && navigation.navigate ? navigation.navigate(item.route) : null}
             >
               {item.icon}
               <Text style={styles.cardText}>{item.label}</Text>

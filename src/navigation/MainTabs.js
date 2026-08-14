@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import HomeScreen from '../screens/HomeScreen';
 import LearnStack from './LearnStack';
-import GamesScreen from '../screens/GamesScreen';
+import GameStack from './GameStack';
 import RewardsScreen from '../screens/RewardsScreen';
 import ParentScreen from '../screens/ParentScreen';
 import { colors } from '../theme';
@@ -34,7 +34,7 @@ export default function MainTabs() {
       >
         <Tab.Screen name="Home" component={HomeScreen} />
         <Tab.Screen name="Learn" component={LearnStack} />
-        <Tab.Screen name="Games" component={GamesScreen} />
+        <Tab.Screen name="Games" component={GameStack} />
         <Tab.Screen name="Rewards" component={RewardsScreen} />
         <Tab.Screen name="Parent" component={ParentScreen} />
       </Tab.Navigator>

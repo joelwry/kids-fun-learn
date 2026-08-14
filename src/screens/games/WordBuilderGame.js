@@ -15,6 +15,8 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated'; // Using this just for conceptual component structure
+import audioService from '../../services/audio/audioService';
+import progressService from '../../services/progress/progressService';
 
 const { width } = Dimensions.get('window');
 const TILE_SIZE = width * 0.15;
@@ -37,9 +39,9 @@ const colors = {
 const spacing = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 };
 const fontSizes = { body: 18, heading: 24, large: 36, tile: 28 };
 
-// Utility for Text-to-Speech simulation and haptic feedback
+// Text-to-speech + light haptic feedback for game narration.
 const speak = (text) => {
-  console.log(`TTS Engine: Speaking "${text}"`);
+  audioService.speak(text);
   if (Platform.OS === 'ios' || Platform.OS === 'android') {
     Vibration.vibrate(50);
   }
@@ -142,6 +144,7 @@ export default function WordBuilderGame({ navigation = { goBack: () => console.l
           } else {
             setGameStatus('finished');
             speak("You completed all the word puzzles! Amazing!");
+            progressService.recordGameComplete('word-builder');
           }
         }, 1500);
         return true;

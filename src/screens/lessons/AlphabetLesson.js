@@ -20,8 +20,9 @@ import Animated, {
   useAnimatedStyle,
   withTiming,
 } from 'react-native-reanimated';
-import Tts from 'react-native-tts';
 import { alphabetData } from '../utils/alphabetData';
+import audioService from '../../services/audio/audioService';
+import progressService from '../../services/progress/progressService';
 
 const { width } = Dimensions.get('window');
 const { height } = Dimensions.get('window');
@@ -54,13 +55,9 @@ const ALL_LETTERS = alphabetData.map((d) => d.letter);
 // ------------------------------------------------------------------------------------------------
 
 const speak = async (text) => {
-  try {
-    await Tts.speak(text);
-    if (Platform.OS === 'ios' || Platform.OS === 'android') {
-      Vibration.vibrate(50);
-    }
-  } catch (error) {
-    console.log('TTS Error:', error);
+  await audioService.speak(text);
+  if (Platform.OS === 'ios' || Platform.OS === 'android') {
+    Vibration.vibrate(50);
   }
 };
 
@@ -670,6 +667,8 @@ export default function AlphabetLessonScreen({
   const isCurrentStepCorrect = lessonProgress[step] === true;
 
   const handleNextLesson = useCallback(() => {
+    progressService.recordSubjectItemComplete('alphabet', currentLetter);
+
     const currentIndex = ALL_LETTERS.indexOf(currentLetter);
     const nextIndex = currentIndex + 1;
     if (nextIndex < ALL_LETTERS.length) {
@@ -679,6 +678,7 @@ export default function AlphabetLessonScreen({
       setLessonProgress({});
       speak(`Starting lesson for letter ${nextLetter}.`);
     } else {
+      progressService.recordSubjectComplete('alphabet');
       speak('Congratulations! You finished the entire alphabet lesson!');
       navigation.goBack();
     }

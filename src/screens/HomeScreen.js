@@ -1,11 +1,32 @@
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import MascotCharacter from '../components/MascotCharacter';
 import { colors, fontSizes, spacing } from '../theme';
+import progressService from '../services/progress/progressService';
 
 function HomeScreen({ navigation }) {
+  const [streak, setStreak] = useState(0);
+  const dailyGame = progressService.getTodayDailyPick();
+
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+      progressService.getSummary().then((summary) => {
+        if (isActive) setStreak(summary.streak.current);
+      });
+      return () => {
+        isActive = false;
+      };
+    }, [])
+  );
+
+  const startDailyChallenge = () => {
+    navigation.navigate('Games', { screen: dailyGame.route });
+  };
+
   return (
     <SafeAreaView style={styles.safeArea} edges={["top"]}>
       <ScrollView style={styles.container}>
@@ -31,10 +52,16 @@ function HomeScreen({ navigation }) {
             <Text style={styles.cardText}>Parent</Text>
           </TouchableOpacity>
         </View>
-        <View style={styles.dailyChallenge}>
+        <TouchableOpacity style={styles.dailyChallenge} onPress={startDailyChallenge}>
           <Text style={styles.challengeTitle}>🎯 Daily Challenge</Text>
-          <Text style={styles.challengeText}>Complete today's fun activity to earn stars!</Text>
-        </View>
+          <Text style={styles.challengeText}>Play {dailyGame.label} to earn stars today!</Text>
+          {streak > 0 && (
+            <View style={styles.streakBadge}>
+              <Ionicons name="flame" size={18} color={colors.primary} />
+              <Text style={styles.streakText}>{streak}-day streak</Text>
+            </View>
+          )}
+        </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
@@ -99,5 +126,20 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.body,
     color: colors.text,
     marginTop: spacing.xs,
+  },
+  streakBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: spacing.sm,
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+  },
+  streakText: {
+    marginLeft: spacing.xs,
+    fontSize: fontSizes.small,
+    color: colors.primary,
+    fontWeight: '600',
   },
 });

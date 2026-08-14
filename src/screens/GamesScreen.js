@@ -2,17 +2,28 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons,  FontAwesome5 } from '@expo/vector-icons';
+import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
 import { colors, fontSizes, spacing } from '../theme';
 
 const games = [
-  { key: 'animal-sounds', label: 'Animal Sounds', icon: <Ionicons name="dog" size={32} color={colors.primary} route='AnimalGame'/> },
-  { key: 'color-memory', label: 'Color Memory', icon: <Ionicons name="color-palette" size={32} color={colors.accent} /> },
-  { key: 'letter-match', label: 'Letter Match', icon: <FontAwesome5 name="font" size={32} color={colors.info} /> },
-  { key: 'number-puzzle', label: 'Number Puzzle', icon: <FontAwesome5 name="puzzle-piece" size={32} color={colors.progress} /> },
-  { key: 'shape-sorter', label: 'Shape Sorter', icon: <Ionicons name="shape" size={32} color={colors.success} /> },
-  { key: 'word-builder', label: 'Word Builder', icon: <Ionicons name="book" size={32} color={colors.primary} /> },
-  // Add more games as needed
+  {
+    key: 'number-puzzle',
+    label: 'Number Puzzle',
+    route: 'NumberPuzzleGame',
+    icon: <FontAwesome5 name="puzzle-piece" size={32} color={colors.progress} />,
+  },
+  {
+    key: 'shape-sorter',
+    label: 'Shape Sorter',
+    route: 'ShapeSorterGame',
+    icon: <Ionicons name="shapes" size={32} color={colors.success} />,
+  },
+  {
+    key: 'word-builder',
+    label: 'Word Builder',
+    route: 'WordBuilderGame',
+    icon: <Ionicons name="book" size={32} color={colors.primary} />,
+  },
 ];
 
 function GamesScreen({ navigation }) {
@@ -28,7 +39,7 @@ function GamesScreen({ navigation }) {
           renderItem={({ item }) => (
             <TouchableOpacity
               style={styles.card}
-              onPress={() => navigation && navigation.navigate ? navigation.navigate('GameDetail', { game: item.key }) : null}
+              onPress={() => navigation && navigation.navigate ? navigation.navigate(item.route) : null}
             >
               {item.icon}
               <Text style={styles.cardText}>{item.label}</Text>
