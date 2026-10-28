@@ -10,7 +10,7 @@ import {
   Vibration,
   Platform,
 } from 'react-native';
-import { Ionicons, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
@@ -43,42 +43,42 @@ const fontSizes = { body: 18, heading: 24, large: 64 };
 const ANIMAL_DATA = [
     {
         name: 'Lion',
-        icon: 'lion',
+        emoji: '🦁',
         color: '#FF8C00', // DarkOrange
         feature: 'Roams the Savanna',
         sound: 'Roar!',
     },
     {
         name: 'Sheep',
-        icon: 'sheep',
+        emoji: '🐑',
         color: '#A9A9A9', // DarkGray
         feature: 'Provides Warm Wool',
         sound: 'Baa!',
     },
     {
         name: 'Elephant',
-        icon: 'elephant',
+        emoji: '🐘',
         color: '#4682B4', // SteelBlue
         feature: 'Has a Long Trunk',
         sound: 'Trumpet!',
     },
     {
         name: 'Cow',
-        icon: 'cow',
+        emoji: '🐄',
         color: '#8B4513', // SaddleBrown
         feature: 'Gives us Milk',
         sound: 'Moo!',
     },
     {
         name: 'Bird',
-        icon: 'feather',
+        emoji: '🐦',
         color: '#3CB371', // MediumSeaGreen
         feature: 'Builds a Nest',
         sound: 'Chirp!',
     },
     {
         name: 'Fish',
-        icon: 'fish',
+        emoji: '🐟',
         color: '#1E90FF', // DodgerBlue
         feature: 'Lives in the Water',
         sound: 'Glub Glub!', // Simulated subtle sound
@@ -99,6 +99,15 @@ const speak = (text) => {
   }
 };
 
+// Spoken + haptic feedback for every quiz/assessment answer in this lesson.
+const announceResult = (isCorrect) => {
+  if (isCorrect) {
+    audioService.success('Correct! Great job!');
+  } else {
+    audioService.failure('Not quite. Try again!');
+  }
+};
+
 // Generates unique random animal names for quiz distractors
 const generateDistractors = (correctAnimalName, count = 2) => {
     const pool = ALL_ANIMAL_NAMES.filter(l => l !== correctAnimalName);
@@ -112,22 +121,19 @@ const generateDistractors = (correctAnimalName, count = 2) => {
 };
 
 // ------------------------------------------------------------------------------------------------
-// ANIMAL RENDERER COMPONENT (using FontAwesome5 for a fun look)
+// ANIMAL RENDERER COMPONENT
 // ------------------------------------------------------------------------------------------------
-
+// Vector icon sets are missing several of these animals entirely (no "lion"
+// in any bundled icon font here, and MaterialCommunityIcons/FontAwesome5
+// disagree on which of the rest exist), so icon names silently render
+// nothing. Emoji are universally available on-device and avoid that failure
+// mode - the same approach alphabetData.js already uses for letters.
 const AnimalRenderer = ({ animalName, size = ANIMAL_ICON_SIZE, color }) => {
     const data = getAnimalData(animalName);
 
-    // Use FontAwesome5 for general animals, MaterialCommunityIcons for some
-    const IconComponent = data.icon === 'cow' ? MaterialCommunityIcons : FontAwesome5;
-
     return (
-        <View style={{ justifyContent: 'center', alignItems: 'center' }}>
-            <IconComponent
-                name={data.icon}
-                size={size}
-                color={color}
-            />
+        <View style={{ justifyContent: 'center', alignItems: 'center', width: size, height: size }}>
+            <Text style={{ fontSize: size * 0.75, textAlign: 'center' }}>{data.emoji}</Text>
         </View>
     );
 };
@@ -227,6 +233,7 @@ const IdentifyAnimalGame = ({ animalName, onComplete }) => {
     const handleSelection = (selectedName) => {
         const isCorrect = selectedName === correctData.name;
         setStatus(isCorrect ? 'correct' : 'incorrect');
+        announceResult(isCorrect);
         onComplete(isCorrect);
     };
 
@@ -277,6 +284,7 @@ const MatchFeatureGame = ({ animalName, onComplete }) => {
 
     const handleSelection = (isCorrect) => {
         setStatus(isCorrect ? 'correct' : 'incorrect');
+        announceResult(isCorrect);
         onComplete(isCorrect);
     };
 
@@ -326,6 +334,7 @@ const AnimalSoundGame = ({ animalName, onComplete }) => {
     const handleSelection = (selectedName) => {
         const isCorrect = selectedName === correctData.name;
         setStatus(isCorrect ? 'correct' : 'incorrect');
+        announceResult(isCorrect);
         onComplete(isCorrect);
     };
 
@@ -383,6 +392,10 @@ export default function AnimalsLessonScreen({ navigation = { goBack: () => conso
 
   // State to track assessment results for each step: {0: true, 1: true, 2: false}
   const [lessonProgress, setLessonProgress] = useState({});
+  // Bumped to force the current step's assessment component to remount -
+  // the only reliable way to reset its internal state when the user taps
+  // "try again".
+  const [retryKey, setRetryKey] = useState(0);
 
   const currentStep = steps[step];
 
@@ -401,6 +414,11 @@ export default function AnimalsLessonScreen({ navigation = { goBack: () => conso
         setLessonProgress(prev => ({ ...prev, [step]: false }));
     }
   }, [step, steps.length]);
+
+  const retryCurrentStep = useCallback(() => {
+    setLessonProgress(prev => ({ ...prev, [step]: undefined }));
+    setRetryKey(k => k + 1);
+  }, [step]);
 
   const resetLesson = (newAnimal) => {
       setCurrentAnimal(newAnimal);
@@ -484,25 +502,27 @@ export default function AnimalsLessonScreen({ navigation = { goBack: () => conso
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <Animated.View key={currentStep} style={styles.card}>
+        <Animated.View key={`${currentStep}-${retryKey}`} style={styles.card}>
           {renderCurrentLesson()}
         </Animated.View>
 
         {/* Assessment Status Badge */}
         {lessonProgress[step] !== undefined && (
-            <View style={[styles.assessmentBadge, lessonProgress[step] ? styles.badgeSuccess : styles.badgeFailure]}>
-                {lessonProgress[step] ? (
-                    <>
-                        <Ionicons name={"checkmark-circle"} size={24} color={colors.card} />
-                        <Text style={styles.assessmentText}>Lesson Step Complete!</Text>
-                    </>
-                ) : (
-                    <>
-                        <Ionicons name={"close-circle"} size={24} color={colors.card} />
-                        <Text style={styles.assessmentText}>Try Again!</Text>
-                    </>
-                )}
-            </View>
+            lessonProgress[step] ? (
+              <View style={[styles.assessmentBadge, styles.badgeSuccess]}>
+                  <Ionicons name="checkmark-circle" size={24} color={colors.card} />
+                  <Text style={styles.assessmentText}>Lesson Step Complete!</Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={[styles.assessmentBadge, styles.badgeFailure]}
+                onPress={retryCurrentStep}
+                activeOpacity={0.7}
+              >
+                  <Ionicons name="close-circle" size={24} color={colors.card} />
+                  <Text style={styles.assessmentText}>Try Again! (tap to retry)</Text>
+              </TouchableOpacity>
+            )
         )}
       </ScrollView>
 

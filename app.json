@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "funlearn",
+    "name": "Kids FunLearn",
     "slug": "fun-learn-study",
     "version": "1.0.0",
     "orientation": "default",
@@ -19,20 +19,14 @@
         "foregroundImage": "./assets/logo.png",
         "backgroundColor": "#ffffff"
       },
-      "package": "com.funlearn.app",
-      "permissions": [
-        "INTERNET",
-        "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS"
-      ]
+      "package": "com.funlearn.app"
     },
     "web": {
       "favicon": "./assets/logo.png"
     },
     "newArchEnabled": true,
     "plugins": [
-      "expo-asset",
-      "expo-audio"
+      "expo-asset"
     ],
     "extra": {
       "eas": {

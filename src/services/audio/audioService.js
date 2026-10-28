@@ -1,35 +1,20 @@
 import { Platform, Vibration } from 'react-native';
-import Tts from 'react-native-tts';
+import * as Speech from 'expo-speech';
 
 // Single reusable speech service. Every lesson/game should call this instead
-// of rolling its own console.log "speak" stub. If the TTS engine can't
-// initialize (no native voices, module not linked in this build, offline
-// device with no engine installed) we swallow the error and stay silent -
-// a missing voice must never crash or block a lesson.
-
-let readyPromise = null;
-
-function checkReady() {
-  if (!readyPromise) {
-    // Wrapped in Promise.resolve().then() so that Tts being entirely
-    // undefined (native module not linked on this platform/build, e.g.
-    // react-native-tts has no web implementation) rejects the promise
-    // instead of throwing synchronously and crashing the caller.
-    readyPromise = Promise.resolve()
-      .then(() => {
-        if (!Tts || typeof Tts.getInitStatus !== 'function') {
-          throw new Error('react-native-tts is not available in this environment.');
-        }
-        return Tts.getInitStatus();
-      })
-      .then(() => true)
-      .catch((error) => {
-        console.warn('[audio] TTS engine unavailable; speech will be skipped.', error);
-        return false;
-      });
-  }
-  return readyPromise;
-}
+// of rolling its own console.log "speak" stub.
+//
+// Uses expo-speech rather than a third-party native TTS module: expo-speech
+// ships as part of the managed Expo SDK, so it works in Expo Go and in a
+// plain `expo start` dev session with no custom dev client build required.
+// A native-module-only TTS library (what this used to use) silently does
+// nothing in Expo Go, which is the most common way this app gets previewed
+// during development - that made every "Hear it" button a dead button for
+// anyone not running a custom build.
+//
+// speak() never throws: if the platform has no speech engine, or speaking
+// fails for any reason, we swallow the error and stay silent rather than
+// crashing or blocking a lesson.
 
 function vibrate(pattern) {
   if (Platform.OS === 'ios' || Platform.OS === 'android') {
@@ -39,11 +24,13 @@ function vibrate(pattern) {
 
 async function speak(text) {
   if (!text) return;
-  const ready = await checkReady();
-  if (!ready) return;
   try {
-    Tts.stop();
-    await Tts.speak(text);
+    Speech.stop();
+    await Speech.speak(text, {
+      language: 'en-US',
+      pitch: 1.0,
+      rate: Platform.OS === 'android' ? 0.9 : 1.0,
+    });
   } catch (error) {
     console.warn('[audio] Failed to speak line.', error);
   }
@@ -51,7 +38,7 @@ async function speak(text) {
 
 function stop() {
   try {
-    Tts.stop();
+    Speech.stop();
   } catch (error) {
     // Nothing sensible to do if stop() itself fails.
   }

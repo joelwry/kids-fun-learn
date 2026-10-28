@@ -97,6 +97,15 @@ const speak = (text) => {
   }
 };
 
+// Spoken + haptic feedback for every quiz/assessment answer in this lesson.
+const announceResult = (isCorrect) => {
+  if (isCorrect) {
+    audioService.success('Correct! Great job!');
+  } else {
+    audioService.failure('Not quite. Try again!');
+  }
+};
+
 // Generates unique random shape names for quiz distractors
 const generateDistractors = (correctShapeName, count = 2) => {
     const pool = ALL_SHAPE_NAMES.filter(l => l !== correctShapeName);
@@ -225,6 +234,7 @@ const IdentifyShapeGame = ({ shapeName, onComplete }) => {
     const handleSelection = (selectedName) => {
         const isCorrect = selectedName === correctData.name;
         setStatus(isCorrect ? 'correct' : 'incorrect');
+        announceResult(isCorrect);
         onComplete(isCorrect);
     };
 
@@ -274,6 +284,7 @@ const MatchObjectGame = ({ shapeName, onComplete }) => {
 
     const handleSelection = (isCorrect) => {
         setStatus(isCorrect ? 'correct' : 'incorrect');
+        announceResult(isCorrect);
         onComplete(isCorrect);
     };
 
@@ -327,6 +338,7 @@ const CountPropertiesGame = ({ shapeName, onComplete }) => {
     const handleSelection = (value) => {
         const isCorrect = value === data[selectedProperty];
         setStatus(isCorrect ? 'correct' : 'incorrect');
+        announceResult(isCorrect);
         onComplete(isCorrect);
         if (isCorrect && selectedProperty === 'sides') {
             // After successful sides, automatically switch to corners
@@ -391,6 +403,10 @@ export default function ShapesLessonScreen({ navigation = { goBack: () => consol
 
   // State to track assessment results for each step: {0: true, 1: true, 2: false, 3: {sides: true, corners: false}}
   const [lessonProgress, setLessonProgress] = useState({});
+  // Bumped to force the current step's assessment component to remount -
+  // the only reliable way to reset its internal state when the user taps
+  // "try again".
+  const [retryKey, setRetryKey] = useState(0);
 
   const currentStep = steps[step];
 
@@ -427,6 +443,11 @@ export default function ShapesLessonScreen({ navigation = { goBack: () => consol
         }, 1500);
     }
   }, [step, steps.length, lessonProgress]);
+
+  const retryCurrentStep = useCallback(() => {
+    setLessonProgress(prev => ({ ...prev, [step]: undefined }));
+    setRetryKey(k => k + 1);
+  }, [step]);
 
   const resetLesson = (newShape) => {
       setCurrentShape(newShape);
@@ -509,28 +530,47 @@ export default function ShapesLessonScreen({ navigation = { goBack: () => consol
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <Animated.View key={currentStep} style={styles.card}>
+        <Animated.View key={`${currentStep}-${retryKey}`} style={styles.card}>
           {renderCurrentLesson()}
         </Animated.View>
 
         {/* Assessment Status Badge */}
-        {isStepCompleted !== undefined && (
-            <View style={[styles.assessmentBadge, isStepCompleted ? styles.badgeSuccess : (lessonProgress[step] !== undefined ? styles.badgeFailure : {})]}>
-                {isStepCompleted && <Ionicons name={"checkmark-circle"} size={24} color={colors.card} />}
-                {isStepCompleted && <Text style={styles.assessmentText}>Lesson Step Complete!</Text>}
-
-                {/* Show incomplete status only if it's the Count Properties step and not fully done */}
-                {currentStep === 'count_properties' && !isStepCompleted && (lessonProgress[step]?.sides !== undefined || lessonProgress[step]?.corners !== undefined) && (
-                    <Text style={styles.assessmentTextFailure}>
-                        {lessonProgress[step]?.sides !== true ? 'Sides: Incomplete. ' : ''}
-                        {lessonProgress[step]?.corners !== true ? 'Corners: Incomplete.' : ''}
-                    </Text>
-                )}
-                {/* Show general failure for other steps */}
-                {currentStep !== 'count_properties' && lessonProgress[step] === false && (
-                    <Text style={styles.assessmentTextFailure}>Try Again!</Text>
-                )}
+        {isStepCompleted && (
+            <View style={[styles.assessmentBadge, styles.badgeSuccess]}>
+                <Ionicons name="checkmark-circle" size={24} color={colors.card} />
+                <Text style={styles.assessmentText}>Lesson Step Complete!</Text>
             </View>
+        )}
+
+        {!isStepCompleted && currentStep === 'count_properties' &&
+          (lessonProgress[step]?.sides === false || lessonProgress[step]?.corners === false) && (
+            <TouchableOpacity
+              style={[styles.assessmentBadge, styles.badgeFailure]}
+              onPress={retryCurrentStep}
+              activeOpacity={0.7}
+            >
+                <Ionicons name="close-circle" size={24} color={colors.card} />
+                <Text style={styles.assessmentText}>Try Again! (tap to retry)</Text>
+            </TouchableOpacity>
+        )}
+
+        {!isStepCompleted && currentStep === 'count_properties' &&
+          lessonProgress[step]?.sides === true && lessonProgress[step]?.corners === undefined && (
+            <View style={[styles.assessmentBadge, styles.badgeSuccess]}>
+                <Ionicons name="checkmark-circle" size={24} color={colors.card} />
+                <Text style={styles.assessmentText}>Sides done - now count the corners!</Text>
+            </View>
+        )}
+
+        {!isStepCompleted && currentStep !== 'count_properties' && lessonProgress[step] === false && (
+            <TouchableOpacity
+              style={[styles.assessmentBadge, styles.badgeFailure]}
+              onPress={retryCurrentStep}
+              activeOpacity={0.7}
+            >
+                <Ionicons name="close-circle" size={24} color={colors.card} />
+                <Text style={styles.assessmentText}>Try Again! (tap to retry)</Text>
+            </TouchableOpacity>
         )}
       </ScrollView>
 

@@ -3,6 +3,131 @@
 Running log of non-obvious product/architecture decisions, per CLAUDE.md rule
 #8 ("do not silently change product decisions"). Newest entries at the top.
 
+## 2026-10-28 — Real-device bug-fix pass, TTS backend swap, Android readiness
+
+User tested the previous pass on a real Android device and reported 8 bugs.
+All 8 are fixed; root causes below.
+
+**Bottom tab bar clipped by the system nav bar.** `MainTabs.js` set a fixed
+`tabBarStyle.height: 64` with no bottom padding, which opts the bar out of
+react-navigation's automatic safe-area handling. On a phone with a gesture
+bar/on-screen nav buttons, the labels rendered partly underneath it. Fixed
+by adding `useSafeAreaInsets()` and folding `insets.bottom` into the bar's
+height/padding.
+
+**Missing animal pictures (lion/sheep/elephant), bird showing as a feather.**
+`AnimalRenderer` rendered icons via FontAwesome5 for everything except cow
+(MaterialCommunityIcons) - but FontAwesome5's free icon set has none of
+these animals, and even the "right" set (MCI) is missing "lion" entirely in
+the bundled icon font here. "Bird" was literally mapped to the icon name
+`feather`, which is why it showed a feather. Rather than keep guessing icon
+names against a font that doesn't have full animal coverage, switched
+`AnimalRenderer` to emoji (🦁🐑🐘🐄🐦🐟) - the same approach `alphabetData.js`
+already uses for letters, and universally available on-device. Verified
+every other static icon name in the app against the actual installed glyph
+maps (`node_modules/@expo/vector-icons/.../glyphmaps/*.json`); nothing else
+was broken this way.
+
+**Colors step 4 (Find Shades) showed only one color block.** Real bug in
+`getShades()`: 3-digit shorthand hex colors (Red `#F00`, Blue `#00F`, Yellow
+`#FF0`, Green `#0F0`) were never expanded to numeric RGB before arithmetic,
+so `base[0]` etc. were string *characters* ("F", "0", "0"), not numbers.
+`"F" + 50` produces the string `"F50"`, and `.toString(16)` on a string
+ignores its radix argument and returns the string unchanged - the resulting
+"color" (e.g. `#F50F50F50`) is invalid and React Native silently renders
+nothing for it. Only the unmodified "Base" tile (which reuses the original
+valid hex) ever showed. Fixed the expansion and added a regression test
+(`ColorsLesson.test.js`, `getShades` is now exported for testing).
+
+**Numbers lesson: tracing didn't match the number; no audible pronunciation;
+count step wasn't scrollable.** Three separate problems in
+`NumbersLessonScreen.js`:
+- The "trace" step's connect-the-dots used one **hard-coded** 5-dot layout
+  for every number (comment even said "Mock dots for shape '1' or '4'"), so
+  it never actually traced the number being taught. Per the user's own
+  suggestion, removed it and replaced the step with "Identify the Number"
+  (hear + tap the matching numeral) - real, working content rather than a
+  fake tracing animation. Also fixed the adjacent "quiz" step
+  (`QuizGame`/Before-After), which had the same class of bug: the wrong
+  answer never called `onComplete(false)`, so the step silently never
+  resolved failure and the retry badge could never even appear. Now asks
+  "before" or "after" at random, fulfilling the product notes' explicit
+  "before/after number recognition" request.
+- Pronunciation: see the TTS backend swap below - this was the dominant
+  cause of "we can't hear the pronunciation."
+- The counting step's shape grid rendered inside a fixed-size card with no
+  way to scroll, so for larger counts (e.g. near 100) most shapes were
+  clipped outside the card and impossible to actually count. Each card now
+  nests its own vertical `ScrollView` inside the horizontal card carousel -
+  a single tap still selects the card, a drag scrolls its contents.
+
+**TTS backend swapped from `react-native-tts` to `expo-speech`.** This is
+the most consequential fix in this pass. `react-native-tts` is a
+third-party *native* module - it does not exist in Expo Go, which is almost
+certainly how this app was being previewed during testing. Every "Hear it"
+button was silently a no-op for anyone not running a custom dev-client
+build, matching "we can't hear the pronunciation" exactly. `expo-speech` is
+part of the managed Expo SDK and works in Expo Go, `expo start --web`, and
+every build profile with no custom native code. Rewrote `audioService.js`
+around it (same `speak/stop/success/failure` API, nothing else had to
+change) and removed `react-native-tts` from `package.json`. Updated
+`jest.setup.js`/`audioService.test.js` to mock `expo-speech` instead,
+including a regression test for a module that resolves to `undefined`
+entirely (the exact class of bug a prior pass hit and fixed for the old
+backend - re-verified it still can't happen with the new one).
+
+**"Try again" was a static, non-interactive badge.** In Numbers, Colors,
+Shapes, and Animals (Alphabet already did this correctly), the red
+failure badge was a plain `<View>` with a close-circle icon and "Try
+Again!" text - no `onPress` at all. It *looked* like a button but did
+nothing; the underlying quiz options were `disabled` the moment a wrong
+answer was given, with no way back in short of leaving the step entirely.
+Added a `retryKey` counter to each of the four lesson screens: tapping the
+now-real `TouchableOpacity` badge clears that step's recorded progress and
+bumps the key, forcing the step's assessment component to remount (fresh
+shuffled options, `status` back to `'pending'`) regardless of that
+component's internal implementation. Verified live in a browser: wrong
+answer → red "Try Again! (tap to retry)" badge → tap → fresh question.
+
+**No sound/vibration feedback on quiz answers in 4 of 5 lessons.** Numbers,
+Colors, Shapes, and Animals had zero audio or haptic feedback on any
+answer - only a color change and static text. Alphabet and the 3 games
+already had this via `playSuccessSound()`/`playFailureSound()` or direct
+`audioService` calls. Added a shared `announceResult(isCorrect)` helper to
+each of the four files (spoken line + a distinct vibration pattern via the
+existing `audioService.success()`/`.failure()`), wired into every
+`handleSelection`/`checkAnswer` in those files (14 call sites total).
+
+**Android/store readiness pass:**
+- App display name `"funlearn"` → `"Kids FunLearn"` in `app.json`.
+- Removed the `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` Android
+  permissions - the app never records audio anywhere; it only speaks via
+  TTS. Also removed `INTERNET` - grepped the whole app and confirmed there
+  is no `fetch`/`axios`/network call left anywhere, so a production build
+  genuinely cannot reach the network at the OS level now, which is a real,
+  verifiable claim for the Play Data Safety form rather than an aspirational
+  one.
+- Removed the `expo-audio` dependency and its `app.json` plugin entry -
+  zero imports anywhere (audio is TTS-only via `expo-speech`, which needs
+  no plugin registration).
+- Removed `assets/icon.png`, a byte-for-byte duplicate of `assets/logo.png`
+  (confirmed via checksum) that nothing referenced.
+- Confirmed `assets/logo.png` is exactly 1024x1024, the correct app icon
+  size.
+- Did **not** touch `expo-dev-client`/`expo-build-properties`: removing
+  `react-native-tts` means nothing in the app currently needs a custom
+  native module, so they're arguably no longer necessary either - but
+  that's a dev-workflow/build-pipeline decision with consequences I can't
+  verify without an actual EAS build, so it's flagged here as a
+  recommendation rather than made silently.
+- Could not verify "production AAB installs through Play internal testing"
+  or run on a physical/emulated Android device from this environment -
+  verification here was full-repo Babel compile (29 files), the 35-test
+  Jest suite, a static cross-check of every icon name against the installed
+  glyph maps, and a live `expo start --web` + Playwright walkthrough
+  (zero console/page errors) that specifically exercised the wrong-answer
+  → retry flow end-to-end.
+
 ## 2026-08-14 — Test suite, progress persistence for all 5 subjects, real bug caught in browser
 
 **Automated test suite** (CLAUDE.md section 22). Added `jest-expo` (matching

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -93,6 +93,15 @@ const speak = (text) => {
   }
 };
 
+// Spoken + haptic feedback for every quiz/assessment answer in this lesson.
+const announceResult = (isCorrect) => {
+  if (isCorrect) {
+    audioService.success('Correct! Great job!');
+  } else {
+    audioService.failure('Not quite. Try again!');
+  }
+};
+
 
 // ------------------------------------------------------------------------------------------------
 // Helper Components
@@ -173,69 +182,57 @@ const LearnNumber = ({ number }) => {
   );
 };
 
-// Step 2: Connect the Dots Tracing (Addresses Requirement #3)
-const TraceNumberConnectDots = ({ number, onComplete }) => {
-  const DOTS = [
-    { id: 1, x: 50, y: 30 },
-    { id: 2, x: 200, y: 30 },
-    { id: 3, x: 200, y: 120 },
-    { id: 4, x: 50, y: 120 },
-    { id: 5, x: 50, y: 210 },
-  ]; // Mock dots for shape '1' or '4'
+// Step 2: Identify the Number (replaces a broken "connect the dots" trace
+// that drew the same fixed 5-point rectangle for every number regardless of
+// which digit it was meant to represent - the dots never actually formed
+// the number being taught, so it was removed rather than left misleading.)
+const IdentifyNumberGame = ({ number, onComplete }) => {
+  const [status, setStatus] = useState('pending');
 
-  const [sequence, setSequence] = useState([]);
-  const [isDone, setIsDone] = useState(false);
-
-  // Simplified Check: If the user connects more than 3 dots, it's considered successful
-  const handleDotPress = (dotId) => {
-    if (isDone) return;
-
-    if (sequence.length === 0 && dotId !== 1) {
-      console.log('Must start at dot 1');
-      return;
+  const options = useMemo(() => {
+    const distractors = new Set();
+    while (distractors.size < 2) {
+      const delta = Math.floor(Math.random() * 10) + 1;
+      const candidate = Math.random() < 0.5 ? number + delta : number - delta;
+      if (candidate !== number && candidate >= 0) distractors.add(candidate);
     }
+    return [number, ...distractors].sort(() => Math.random() - 0.5);
+  }, [number]);
 
-    if (sequence.includes(dotId)) return;
-
-    const newSequence = [...sequence, dotId];
-    setSequence(newSequence);
-
-    if (newSequence.length === DOTS.length) {
-      setIsDone(true);
-      onComplete(true); // Always pass true for now, since we're simulating success
-    }
-  };
-
-  const reset = () => {
-    setSequence([]);
-    setIsDone(false);
+  const handleSelection = (value) => {
+    const isCorrect = value === number;
+    setStatus(isCorrect ? 'correct' : 'incorrect');
+    announceResult(isCorrect);
+    onComplete(isCorrect);
   };
 
   return (
     <View style={lessonStyles.interactiveCard}>
-      <Text style={lessonStyles.instructionText}>Connect the dots to draw the Number {number}:</Text>
-      <View style={lessonStyles.tracingArea}>
-        <Text style={lessonStyles.traceNumberOverlay}>{number}</Text>
-        {DOTS.map((dot) => (
+      <TouchableOpacity
+        style={lessonStyles.speakButton}
+        onPress={() => speak(`Find the number ${number}.`)}
+        activeOpacity={0.7}>
+        <Ionicons name="volume-high-outline" size={28} color={colors.card} />
+        <Text style={lessonStyles.speakButtonText}>Hear the number</Text>
+      </TouchableOpacity>
+      <Text style={lessonStyles.instructionText}>Tap the number {number}:</Text>
+      <View style={lessonStyles.quizRow}>
+        {options.map((value) => (
           <TouchableOpacity
-            key={dot.id}
+            key={value}
             style={[
-              lessonStyles.dot,
-              { top: dot.y, left: dot.x },
-              sequence.includes(dot.id) && lessonStyles.dotConnected,
+              lessonStyles.quizBox,
+              status !== 'pending' && value === number && lessonStyles.quizBoxCorrect,
+              status === 'incorrect' && value !== number && lessonStyles.quizBoxIncorrect,
             ]}
-            onPress={() => handleDotPress(dot.id)}
-            disabled={isDone}>
-            <Text style={lessonStyles.dotText}>{dot.id}</Text>
+            onPress={() => handleSelection(value)}
+            disabled={status !== 'pending'}>
+            <Text style={lessonStyles.quizBoxText}>{value}</Text>
           </TouchableOpacity>
         ))}
       </View>
-      <Text style={lessonStyles.hintText}>Status: {isDone ? 'Finished!' : 'Connecting...'}</Text>
-      {isDone && (
-        <TouchableOpacity style={lessonStyles.resetButton} onPress={reset}>
-          <Text style={lessonStyles.resetButtonText}>Redo</Text>
-        </TouchableOpacity>
-      )}
+      {status === 'correct' && <Text style={lessonStyles.feedbackTextSuccess}>That's the one!</Text>}
+      {status === 'incorrect' && <Text style={lessonStyles.feedbackTextFailure}>Not quite - look for {number}.</Text>}
     </View>
   );
 };
@@ -249,6 +246,7 @@ const SpellNumberAssessment = ({ number, onComplete }) => {
   const checkSpelling = () => {
     const isCorrect = input.trim().toUpperCase() === correctSpelling;
     setStatus(isCorrect ? 'correct' : 'incorrect');
+    announceResult(isCorrect);
     onComplete(isCorrect);
   };
 
@@ -275,46 +273,82 @@ const SpellNumberAssessment = ({ number, onComplete }) => {
   );
 };
 
-// Step 4: Quiz Game (Before/After)
+// Step 4: Before/After Quiz (Addresses the product notes' "before/after
+// number recognition" request). Previously this always asked "after" and,
+// worse, never called onComplete() on a wrong answer - the buttons locked
+// disabled with no feedback and no way to retry.
 const QuizGame = ({ number, onComplete }) => {
-  // Simplified quiz to keep focus on other steps
-  const next = number + 1;
-  const previous = number > 1 ? number - 1 : 1;
   const [status, setStatus] = useState('pending');
 
-  const checkAnswer = (answer, expected) => {
-    const isCorrect = answer === expected;
-    if (isCorrect) {
-        setStatus('correct');
-        onComplete(true);
-    } else {
-        setStatus('incorrect');
+  const { direction, correctAnswer, options } = useMemo(() => {
+    // Ask "after" when we can't go lower (0), "before" when we can't go
+    // higher (100), otherwise pick randomly for variety.
+    let direction;
+    if (number <= 0) direction = 'after';
+    else if (number >= 100) direction = 'before';
+    else direction = Math.random() < 0.5 ? 'before' : 'after';
+
+    const correctAnswer = direction === 'after' ? number + 1 : number - 1;
+    let distractor = direction === 'after' ? number + 2 : number - 2;
+    if (distractor === correctAnswer || distractor < 0 || distractor > 100) {
+      distractor = correctAnswer + (Math.random() < 0.5 ? 1 : -1);
     }
+
+    return {
+      direction,
+      correctAnswer,
+      options: [correctAnswer, distractor].sort(() => Math.random() - 0.5),
+    };
+  }, [number]);
+
+  const checkAnswer = (value) => {
+    const isCorrect = value === correctAnswer;
+    setStatus(isCorrect ? 'correct' : 'incorrect');
+    announceResult(isCorrect);
+    onComplete(isCorrect);
   };
 
   return (
     <View style={lessonStyles.interactiveCard}>
-      <Text style={lessonStyles.instructionText}>What number comes after {number}?</Text>
+      <Text style={lessonStyles.instructionText}>What number comes {direction} {number}?</Text>
       <View style={lessonStyles.quizRow}>
-        <TouchableOpacity
-          style={[lessonStyles.quizBox, status === 'correct' && lessonStyles.quizBoxCorrect]}
-          onPress={() => checkAnswer(number + 1, next)}
-          disabled={status !== 'pending'}>
-          <Text style={lessonStyles.quizBoxText}>{next}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={lessonStyles.quizBox}
-          onPress={() => checkAnswer(number + 2, next)}
-          disabled={status !== 'pending'}>
-          <Text style={lessonStyles.quizBoxText}>{number + 2}</Text>
-        </TouchableOpacity>
+        {options.map((value) => (
+          <TouchableOpacity
+            key={value}
+            style={[
+              lessonStyles.quizBox,
+              status !== 'pending' && value === correctAnswer && lessonStyles.quizBoxCorrect,
+              status === 'incorrect' && value !== correctAnswer && lessonStyles.quizBoxIncorrect,
+            ]}
+            onPress={() => checkAnswer(value)}
+            disabled={status !== 'pending'}>
+            <Text style={lessonStyles.quizBoxText}>{value}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
       {status === 'correct' && <Text style={lessonStyles.feedbackTextSuccess}>Fantastic!</Text>}
+      {status === 'incorrect' && <Text style={lessonStyles.feedbackTextFailure}>Not quite - try again!</Text>}
     </View>
   );
 };
 
 // Step 5: Counting Assessment (Addresses Requirement #5)
+// Each card's shapes render in a fixed-size box with no way to scroll, so
+// for larger counts (e.g. near 100) most shapes were clipped/overflowing
+// outside the card and impossible to actually count. Each card now has its
+// own vertical scroll area nested inside the horizontal card carousel, so a
+// single tap still selects the card while a drag scrolls through its shapes.
+const CountCardShapes = ({ count }) => {
+  const iconSize = count > 20 ? 16 : count > 10 ? 22 : 30;
+  return (
+    <View style={lessonStyles.countCardIconGrid}>
+      {Array.from({ length: count }, (_, i) => (
+        <FontAwesome key={i} name="square" size={iconSize} color={colors.info} style={{ margin: 2 }} />
+      ))}
+    </View>
+  );
+};
+
 const CountingGameAssessment = ({ number, onComplete }) => {
   const [status, setStatus] = useState('pending');
 
@@ -327,6 +361,7 @@ const CountingGameAssessment = ({ number, onComplete }) => {
   const handleSelection = (cardId) => {
     const isCorrect = cardId === 'correct';
     setStatus(isCorrect ? 'correct' : 'incorrect');
+    announceResult(isCorrect);
     onComplete(isCorrect);
   };
 
@@ -335,6 +370,7 @@ const CountingGameAssessment = ({ number, onComplete }) => {
       <Text style={lessonStyles.instructionText}>
         Which card has exactly <Text style={{ color: colors.primary, fontWeight: 'bold' }}>{number}</Text> shapes?
       </Text>
+      <Text style={lessonStyles.hintTextSmall}>Scroll inside a card to count all its shapes.</Text>
       <ScrollView contentContainerStyle={lessonStyles.countingGrid} horizontal={true}>
         {options.map((card, index) => (
           <TouchableOpacity
@@ -347,7 +383,13 @@ const CountingGameAssessment = ({ number, onComplete }) => {
             onPress={() => handleSelection(card.id)}
             disabled={status !== 'pending'}
           >
-            <IconCounter number={card.count} icon="square" color={colors.info} size={30} />
+            <ScrollView
+              style={lessonStyles.countCardScroll}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator
+            >
+              <CountCardShapes count={card.count} />
+            </ScrollView>
           </TouchableOpacity>
         ))}
       </ScrollView>
@@ -381,6 +423,7 @@ const MathGameAssessment = ({ number, onComplete }) => {
 
   const handleSelection = (isCorrect) => {
     setStatus(isCorrect ? 'correct' : 'incorrect');
+    announceResult(isCorrect);
     onComplete(isCorrect);
   };
 
@@ -421,11 +464,15 @@ export default function NumbersLessonScreen({ navigation = { goBack: () => conso
   const [current, setCurrent] = useState(4); // Start at an easier number for demonstration
   const [isModalVisible, setIsModalVisible] = useState(false);
 
-  const steps = ['learn', 'trace', 'spell', 'quiz', 'count', 'math'];
+  const steps = ['learn', 'identify', 'spell', 'quiz', 'count', 'math'];
   const [step, setStep] = useState(0);
 
   // State to track assessment results for each step: {0: true, 1: false, ...}
   const [lessonProgress, setLessonProgress] = useState({});
+  // Bumped to force the current step's assessment component to remount -
+  // the only reliable way to reset its internal state (selected options,
+  // shuffled distractors, etc.) when the user taps "try again".
+  const [retryKey, setRetryKey] = useState(0);
 
   const currentStep = steps[step];
   const isCurrentStepCorrect = lessonProgress[step] === true;
@@ -441,6 +488,11 @@ export default function NumbersLessonScreen({ navigation = { goBack: () => conso
         }, 1500);
     }
   }, [step, steps.length]);
+
+  const retryCurrentStep = useCallback(() => {
+    setLessonProgress(prev => ({ ...prev, [step]: undefined }));
+    setRetryKey(k => k + 1);
+  }, [step]);
 
   const resetLesson = (newNumber) => {
       setCurrent(newNumber);
@@ -469,8 +521,8 @@ export default function NumbersLessonScreen({ navigation = { goBack: () => conso
     switch (currentStep) {
       case 'learn':
         return <LearnNumber number={current} />;
-      case 'trace':
-        return <TraceNumberConnectDots number={current} onComplete={handleStepCompletion} />;
+      case 'identify':
+        return <IdentifyNumberGame number={current} onComplete={handleStepCompletion} />;
       case 'spell':
         return <SpellNumberAssessment number={current} onComplete={handleStepCompletion} />;
       case 'quiz':
@@ -521,18 +573,27 @@ export default function NumbersLessonScreen({ navigation = { goBack: () => conso
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <Animated.View key={currentStep} style={styles.card}>
+        <Animated.View key={`${currentStep}-${retryKey}`} style={styles.card}>
           {renderCurrentLesson()}
         </Animated.View>
 
         {/* Assessment Status Badge */}
         {lessonProgress[step] !== undefined && (
-            <View style={[styles.assessmentBadge, lessonProgress[step] ? styles.badgeSuccess : styles.badgeFailure]}>
-                <Ionicons name={lessonProgress[step] ? "checkmark-circle" : "close-circle"} size={24} color={colors.card} />
-                <Text style={styles.assessmentText}>
-                    {lessonProgress[step] ? "Assessment Passed!" : "Try Again!"}
-                </Text>
-            </View>
+            lessonProgress[step] ? (
+              <View style={[styles.assessmentBadge, styles.badgeSuccess]}>
+                  <Ionicons name="checkmark-circle" size={24} color={colors.card} />
+                  <Text style={styles.assessmentText}>Assessment Passed!</Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={[styles.assessmentBadge, styles.badgeFailure]}
+                onPress={retryCurrentStep}
+                activeOpacity={0.7}
+              >
+                  <Ionicons name="close-circle" size={24} color={colors.card} />
+                  <Text style={styles.assessmentText}>Try Again! (tap to retry)</Text>
+              </TouchableOpacity>
+            )
         )}
       </ScrollView>
 
@@ -750,54 +811,6 @@ const lessonStyles = StyleSheet.create({
   interactiveCard: {
     alignItems: 'center',
   },
-  tracingArea: {
-    width: '90%',
-    height: 250,
-    backgroundColor: colors.background,
-    borderRadius: 15,
-    borderWidth: 3,
-    borderColor: colors.info,
-    justifyContent: 'center',
-    alignItems: 'center',
-    position: 'relative',
-    marginBottom: spacing.md,
-  },
-  traceNumberOverlay: {
-    fontSize: fontSizes.large * 2.5,
-    color: colors.info + '33', // Light blue for tracing guide
-    fontWeight: '900',
-    position: 'absolute',
-  },
-  dot: {
-    position: 'absolute',
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.secondary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 3,
-    borderColor: colors.card,
-    shadowOpacity: 0.5,
-    shadowRadius: 5,
-    elevation: 5,
-  },
-  dotConnected: {
-    backgroundColor: colors.success,
-  },
-  dotText: {
-    color: colors.card,
-    fontWeight: 'bold',
-  },
-  resetButton: {
-    backgroundColor: colors.danger,
-    padding: spacing.sm,
-    borderRadius: 10,
-  },
-  resetButtonText: {
-    color: colors.card,
-    fontWeight: 'bold',
-  },
   spellingInput: {
     width: '90%',
     height: 60,
@@ -862,6 +875,10 @@ const lessonStyles = StyleSheet.create({
   quizBoxCorrect: {
       backgroundColor: colors.success,
   },
+  quizBoxIncorrect: {
+      backgroundColor: colors.danger,
+      opacity: 0.6,
+  },
   quizBoxText: {
       fontSize: fontSizes.heading,
       fontWeight: 'bold',
@@ -872,18 +889,35 @@ const lessonStyles = StyleSheet.create({
       paddingHorizontal: spacing.xs,
   },
   countCard: {
-      width: width * 0.4, // Each card takes about 40% of the screen width
-      height: width * 0.4,
+      width: width * 0.42, // Each card takes about 42% of the screen width
+      height: width * 0.55,
       backgroundColor: colors.background,
       borderRadius: 15,
       borderWidth: 3,
       borderColor: colors.accent,
       marginHorizontal: spacing.sm,
-      justifyContent: 'center',
-      alignItems: 'center',
+      overflow: 'hidden',
+      padding: spacing.xs,
       shadowOpacity: 0.1,
       shadowRadius: 3,
       elevation: 2,
+  },
+  countCardScroll: {
+      width: '100%',
+      flex: 1,
+  },
+  countCardIconGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'center',
+      paddingVertical: spacing.xs,
+  },
+  hintTextSmall: {
+      fontSize: fontSizes.body - 4,
+      color: colors.text,
+      opacity: 0.7,
+      marginBottom: spacing.sm,
+      textAlign: 'center',
   },
   cardCorrect: {
       borderColor: colors.success,

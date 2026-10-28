@@ -64,11 +64,32 @@ const speak = (text) => {
   }
 };
 
+// Spoken + haptic feedback for every quiz/assessment answer in this lesson.
+const announceResult = (isCorrect) => {
+  if (isCorrect) {
+    audioService.success('Correct! Great job!');
+  } else {
+    audioService.failure('Not quite. Try again!');
+  }
+};
+
 // Simple utility to get a lighter/darker shade for the 'Find Shade' game
-const getShades = (hex) => {
+export const getShades = (hex) => {
     // Simplified shading logic for presentation purposes
     // In a real app, this would use a color manipulation library
-    const base = hex.length === 4 ? hex.substring(1) : hex.substring(1).match(/.{2}/g).map(h => parseInt(h, 16));
+    //
+    // Bug fixed: shorthand 3-digit hex (e.g. '#F00') was never expanded to
+    // RGB numbers before arithmetic, so base[0]/[1]/[2] were string
+    // characters, not numbers. "F" + 50 produced the string "F50", and
+    // toString(16) on a string ignores its radix argument and returns the
+    // string unchanged - the resulting "color" (e.g. '#F50F50F50') is
+    // invalid and React Native silently renders nothing for it. That made
+    // every Red/Blue/Yellow/Green shade tile invisible while only the
+    // unmodified "Base" tile (which reuses the original valid hex) showed.
+    const expanded = hex.length === 4
+        ? hex.substring(1).split('').map((c) => c + c).join('')
+        : hex.substring(1);
+    const base = expanded.match(/.{2}/g).map(h => parseInt(h, 16));
     const lighter = `#${Math.min(255, (base[0] + 50))
         .toString(16).padStart(2, '0')}${Math.min(255, (base[1] + 50))
         .toString(16).padStart(2, '0')}${Math.min(255, (base[2] + 50))
@@ -169,6 +190,7 @@ const IdentifyColorGame = ({ colorName, onComplete }) => {
     const handleSelection = (selectedHex) => {
         const isCorrect = selectedHex === correctData.hex;
         setStatus(isCorrect ? 'correct' : 'incorrect');
+        announceResult(isCorrect);
         onComplete(isCorrect);
     };
 
@@ -212,6 +234,7 @@ const MatchObjectGame = ({ colorName, onComplete }) => {
 
     const handleSelection = (isCorrect) => {
         setStatus(isCorrect ? 'correct' : 'incorrect');
+        announceResult(isCorrect);
         onComplete(isCorrect);
     };
 
@@ -254,6 +277,7 @@ const FindShadeGame = ({ colorName, onComplete }) => {
     const handleSelection = (selectedHex) => {
         const isCorrect = selectedHex === correctShade.hex;
         setStatus(isCorrect ? 'correct' : 'incorrect');
+        announceResult(isCorrect);
         onComplete(isCorrect);
     };
 
@@ -299,6 +323,10 @@ export default function ColorsLessonScreen({ navigation = { goBack: () => consol
 
   // State to track assessment results for each step: {0: true, 1: false, ...}
   const [lessonProgress, setLessonProgress] = useState({});
+  // Bumped to force the current step's assessment component to remount -
+  // the only reliable way to reset its internal state when the user taps
+  // "try again".
+  const [retryKey, setRetryKey] = useState(0);
 
   const currentStep = steps[step];
 
@@ -313,6 +341,11 @@ export default function ColorsLessonScreen({ navigation = { goBack: () => consol
         }, 1500);
     }
   }, [step, steps.length]);
+
+  const retryCurrentStep = useCallback(() => {
+    setLessonProgress(prev => ({ ...prev, [step]: undefined }));
+    setRetryKey(k => k + 1);
+  }, [step]);
 
   const resetLesson = (newColor) => {
       setCurrentColor(newColor);
@@ -388,18 +421,27 @@ export default function ColorsLessonScreen({ navigation = { goBack: () => consol
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <Animated.View key={currentStep} style={styles.card}>
+        <Animated.View key={`${currentStep}-${retryKey}`} style={styles.card}>
           {renderCurrentLesson()}
         </Animated.View>
 
         {/* Assessment Status Badge */}
         {lessonProgress[step] !== undefined && (
-            <View style={[styles.assessmentBadge, lessonProgress[step] ? styles.badgeSuccess : styles.badgeFailure]}>
-                <Ionicons name={lessonProgress[step] ? "checkmark-circle" : "close-circle"} size={24} color={colors.card} />
-                <Text style={styles.assessmentText}>
-                    {lessonProgress[step] ? "Assessment Passed!" : "Try Again!"}
-                </Text>
-            </View>
+            lessonProgress[step] ? (
+              <View style={[styles.assessmentBadge, styles.badgeSuccess]}>
+                  <Ionicons name="checkmark-circle" size={24} color={colors.card} />
+                  <Text style={styles.assessmentText}>Assessment Passed!</Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={[styles.assessmentBadge, styles.badgeFailure]}
+                onPress={retryCurrentStep}
+                activeOpacity={0.7}
+              >
+                  <Ionicons name="close-circle" size={24} color={colors.card} />
+                  <Text style={styles.assessmentText}>Try Again! (tap to retry)</Text>
+              </TouchableOpacity>
+            )
         )}
       </ScrollView>
 
